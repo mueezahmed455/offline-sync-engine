@@ -9,7 +9,15 @@ export type SyncNodeOptions = {
   now?: () => number;
 };
 
+function assertFiniteWallTs(wallTsMs: number): void {
+  if (!Number.isFinite(wallTsMs)) {
+    throw new RangeError('wallTsMs must be a finite number');
+  }
+}
+
 export function compareMutations(a: Mutation, b: Mutation): number {
+  assertFiniteWallTs(a.wallTsMs);
+  assertFiniteWallTs(b.wallTsMs);
   if (a.wallTsMs !== b.wallTsMs) return a.wallTsMs > b.wallTsMs ? 1 : -1;
   if (a.nodeId !== b.nodeId) return a.nodeId > b.nodeId ? 1 : -1;
   if (a.id !== b.id) return a.id > b.id ? 1 : -1;
@@ -33,6 +41,7 @@ export class SyncNode {
     this.#queue = new MutationQueue(options.storage ?? new MemoryStorage());
     this.#now = options.now ?? Date.now;
     for (const m of this.#queue.all()) {
+      assertFiniteWallTs(m.wallTsMs);
       if (m.wallTsMs > this.#maxWallTs) this.#maxWallTs = m.wallTsMs;
     }
   }
@@ -111,10 +120,13 @@ export class SyncNode {
   }
 
   receive(mutations: Iterable<Mutation>): number {
+    const batch = Array.from(mutations);
+    for (const mutation of batch) assertFiniteWallTs(mutation.wallTsMs);
+
     let applied = 0;
     let clock = this.#queue.getVClock();
 
-    for (const mutation of mutations) {
+    for (const mutation of batch) {
       if (!this.#queue.enqueue(mutation)) continue;
       if (mutation.wallTsMs > this.#maxWallTs) this.#maxWallTs = mutation.wallTsMs;
       clock = merge(clock, mutation.vclock);
@@ -129,10 +141,12 @@ export class SyncNode {
   }
 
   #writeLocal(key: string, value: unknown, deleted: boolean, explicitTs?: number): Mutation {
-    const nextClock = tick(this.#queue.getVClock(), this.nodeId);
-    const seq = nextClock[this.nodeId];
     // Advance wall clock past max observed ts on implicit writes so causal successors outrank predecessors despite skew.
     const wallTsMs = explicitTs ?? Math.max(this.#now(), this.#maxWallTs + 1);
+    assertFiniteWallTs(wallTsMs);
+
+    const nextClock = tick(this.#queue.getVClock(), this.nodeId);
+    const seq = nextClock[this.nodeId];
     if (wallTsMs > this.#maxWallTs) this.#maxWallTs = wallTsMs;
 
     const mutation: Mutation = {

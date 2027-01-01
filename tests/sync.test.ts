@@ -223,4 +223,41 @@ describe('offline divergence and reconnect convergence', () => {
     assert.deepEqual(nodes[0].heads(), nodes[1].heads());
     assert.deepEqual(nodes[1].heads(), nodes[2].heads());
   });
+
+  it('rejects non-finite wallTsMs on local writes, remote receive, and conflict resolution', () => {
+    const node = new SyncNode({ nodeId: 'a', now: () => 100 });
+    for (const badTs of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+      assert.throws(() => node.set('k', 'v', badTs), RangeError);
+      assert.throws(() => node.delete('k', badTs), RangeError);
+    }
+    assert.deepEqual(node.getClock(), {});
+    assert.equal(node.pending().length, 0);
+
+    const brokenClockNode = new SyncNode({ nodeId: 'bad', now: () => Number.NaN });
+    assert.throws(() => brokenClockNode.set('k', 'v'), RangeError);
+
+    const valid: Mutation = {
+      id: 'b:1',
+      nodeId: 'b',
+      key: 'k',
+      value: 'ok',
+      deleted: false,
+      vclock: { b: 1 },
+      wallTsMs: 100,
+    };
+    const invalid: Mutation = {
+      id: 'b:2',
+      nodeId: 'b',
+      key: 'k',
+      value: 'bad',
+      deleted: false,
+      vclock: { b: 2 },
+      wallTsMs: Number.NaN,
+    };
+
+    assert.throws(() => resolveConflict(valid, invalid), RangeError);
+    assert.throws(() => node.receive([valid, invalid]), RangeError);
+    assert.equal(node.has('k'), false);
+    assert.deepEqual(node.getClock(), {});
+  });
 });

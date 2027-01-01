@@ -1,5 +1,7 @@
 # offline-sync-engine
 
+[![CI](https://github.com/mueezahmed455/offline-sync-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/mueezahmed455/offline-sync-engine/actions/workflows/ci.yml)
+
 Minimal local-first offline sync engine written in Node v24 native TypeScript with zero external dependencies.
 
 ## Features
